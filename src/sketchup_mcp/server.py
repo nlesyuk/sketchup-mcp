@@ -76,7 +76,8 @@ class SketchupConnection:
                         json.loads(data.decode('utf-8'))
                         logger.info(f"Received complete response ({len(data)} bytes)")
                         return data
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        # Incomplete: JSON not closed yet, or chunk split a multi-byte char
                         continue
                 except socket.timeout:
                     logger.warning("Socket timeout during chunked receive")
@@ -103,7 +104,9 @@ class SketchupConnection:
 
     def send_command(self, method: str, params: Dict[str, Any] = None, request_id: Any = None) -> Dict[str, Any]:
         """Send a JSON-RPC request to Sketchup and return the response"""
-        # Try to connect if not connected
+        # The Ruby extension closes the client socket after every response
+        # (one request per connection), so always open a fresh connection.
+        self.disconnect()
         if not self.connect():
             raise ConnectionError("Not connected to Sketchup")
         
@@ -160,6 +163,8 @@ class SketchupConnection:
                 if not isinstance(response, dict):
                     return response
 
+                self.disconnect()
+
                 if "error" in response:
                     logger.error(f"Sketchup error: {response['error']}")
                     raise Exception(response["error"].get("message", "Unknown error from Sketchup"))
@@ -199,24 +204,11 @@ def get_sketchup_connection():
     """Get or create a persistent Sketchup connection"""
     global _sketchup_connection
     
+    # Reuse existing connection. Don't send a liveness ping here: its reply is
+    # never read and would be consumed as the response to the next command.
+    # send_command() -> connect() handles dead sockets and reconnects.
     if _sketchup_connection is not None:
-        try:
-            # Test connection with a ping command
-            ping_request = {
-                "jsonrpc": "2.0",
-                "method": "ping",
-                "params": {},
-                "id": 0
-            }
-            _sketchup_connection.sock.sendall(json.dumps(ping_request).encode('utf-8') + b'\n')
-            return _sketchup_connection
-        except Exception as e:
-            logger.warning(f"Existing connection is no longer valid: {str(e)}")
-            try:
-                _sketchup_connection.disconnect()
-            except:
-                pass
-            _sketchup_connection = None
+        return _sketchup_connection
     
     if _sketchup_connection is None:
         _sketchup_connection = SketchupConnection(host="localhost", port=9876)

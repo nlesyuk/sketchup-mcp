@@ -33,3 +33,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 package-dir = {"" = "src"} 
+[tool.uv]
+# Rebuild cached uvx install when source changes, not just pyproject.toml
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/*.py" }]
