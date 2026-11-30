@@ -77,7 +77,6 @@ class SketchupConnection:
                         logger.info(f"Received complete response ({len(data)} bytes)")
                         return data
                     except (json.JSONDecodeError, UnicodeDecodeError):
-                        # Incomplete: JSON not closed yet, or chunk split a multi-byte char
                         continue
                 except socket.timeout:
                     logger.warning("Socket timeout during chunked receive")
@@ -104,8 +103,6 @@ class SketchupConnection:
 
     def send_command(self, method: str, params: Dict[str, Any] = None, request_id: Any = None) -> Dict[str, Any]:
         """Send a JSON-RPC request to Sketchup and return the response"""
-        # The Ruby extension closes the client socket after every response
-        # (one request per connection), so always open a fresh connection.
         self.disconnect()
         if not self.connect():
             raise ConnectionError("Not connected to Sketchup")
@@ -204,9 +201,6 @@ def get_sketchup_connection():
     """Get or create a persistent Sketchup connection"""
     global _sketchup_connection
     
-    # Reuse existing connection. Don't send a liveness ping here: its reply is
-    # never read and would be consumed as the response to the next command.
-    # send_command() -> connect() handles dead sockets and reconnects.
     if _sketchup_connection is not None:
         return _sketchup_connection
     
